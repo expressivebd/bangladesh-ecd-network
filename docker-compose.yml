@@ -1,0 +1,23 @@
+# Production on eclvps (/srv/ecd-network). nginx on the host terminates TLS for
+# ben-ecd.net and proxies to the localhost-only port below
+# (see deploy/nginx/).
+#
+# The image is the one GitHub Actions pushed to GHCR; TAG (a commit SHA) is
+# written to .env next to this file by the deploy workflow:
+#   docker compose pull && docker compose up -d
+# Runtime secrets (MongoDB, auth, SMTP, Contentful) live in app.env on the
+# server, chmod 600; deploy/app.env.example lists them.
+
+services:
+  web:
+    image: ghcr.io/expressivebd/bangladesh-ecd-network:${TAG:-latest}
+    restart: unless-stopped
+    env_file: app.env
+    ports: ["127.0.0.1:3003:3000"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 200
+    logging:
+      driver: json-file
+      options: { max-size: "10m", max-file: "3" }

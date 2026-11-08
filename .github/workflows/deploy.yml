@@ -1,0 +1,100 @@
+# Pull requests: build check.
+# Pushes to main: the image is built and pushed to GHCR, then eclvps pulls it
+# and restarts the container in /srv/ecd-network.
+#
+# Repository secrets:
+#   DEPLOY_HOST              server address
+#   DEPLOY_USER              SSH user (in the docker group; owns /srv/ecd-network)
+#   DEPLOY_SSH_KEY           private key for that user
+#   DEPLOY_KNOWN_HOSTS       output of `ssh-keyscan <host>`
+#   CONTENTFUL_SPACE_ID      build-time only, so static pages prerender with
+#   CONTENTFUL_ACCESS_TOKEN  real content (runtime values live in app.env)
+name: CI/CD
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build
+
+  image:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v5
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Write build env
+        env:
+          CONTENTFUL_SPACE_ID: ${{ secrets.CONTENTFUL_SPACE_ID }}
+          CONTENTFUL_ACCESS_TOKEN: ${{ secrets.CONTENTFUL_ACCESS_TOKEN }}
+        run: |
+          umask 077
+          printf 'CONTENTFUL_SPACE_ID=%s\nCONTENTFUL_ACCESS_TOKEN=%s\n' \
+            "$CONTENTFUL_SPACE_ID" "$CONTENTFUL_ACCESS_TOKEN" > "$RUNNER_TEMP/build_env"
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          secret-files: build_env=${{ runner.temp }}/build_env
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ github.sha }}
+            ghcr.io/${{ github.repository }}:latest
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: image
+    runs-on: ubuntu-latest
+    concurrency: eclvps
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - uses: actions/checkout@v5
+      - name: Configure SSH
+        run: |
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/id_ed25519
+          printf '%s\n' "${{ secrets.DEPLOY_KNOWN_HOSTS }}" > ~/.ssh/known_hosts
+          chmod 600 ~/.ssh/id_ed25519 ~/.ssh/known_hosts
+      - name: Copy compose file
+        run: scp docker-compose.yml "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}:/srv/ecd-network/"
+      - name: Pull image and restart
+        env:
+          TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          echo "$TOKEN" | ssh "${{ secrets.DEPLOY_USER }}@${{ secrets.DEPLOY_HOST }}" '
+            set -eu
+            cd /srv/ecd-network
+            docker login ghcr.io -u "${{ github.actor }}" --password-stdin >/dev/null
+            echo "TAG=${{ github.sha }}" > .env
+            docker compose pull --quiet
+            docker logout ghcr.io >/dev/null
+            docker compose up -d --wait --wait-timeout 120
+            docker image prune -f >/dev/null
+            docker compose ps
+          '
