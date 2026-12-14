@@ -62,7 +62,7 @@ The website automatically updates when content changes in Contentful - no manual
 - **Deployment:** Vercel (recommended)
 
 ## Project Structure
-
+!
 ```
 ├── app/                    # Next.js app directory
 │   ├── api/               # API routes
