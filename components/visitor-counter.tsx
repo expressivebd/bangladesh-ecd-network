@@ -2,6 +2,7 @@
 
 import { Eye } from "lucide-react"
 import { useEffect, useState } from "react"
+import { usePathname } from "next/navigation"
 
 interface VisitorCounterProps {
   mobile?: boolean
@@ -11,26 +12,30 @@ export function VisitorCounter({ mobile = false }: VisitorCounterProps) {
   const [visitorCount, setVisitorCount] = useState<number | null>(null)
   const [isLoading, setIsLoading] = useState(true)
 
+  const pathname = usePathname()
+
   useEffect(() => {
-    const incrementVisitorCount = async () => {
+    // Only a homepage view counts as a visit; other pages just read the count.
+    const isHome = pathname === "/"
+    const loadVisitorCount = async () => {
       try {
-        // Increment visitor count on page load
         const response = await fetch("/api/visitor-count", {
-          method: "POST",
+          method: isHome ? "POST" : "GET",
+          cache: "no-store",
         })
         if (response.ok) {
           const data = await response.json()
           setVisitorCount(data.count)
         }
       } catch (error) {
-        console.error("Error updating visitor count:", error)
+        console.error("Error loading visitor count:", error)
       } finally {
         setIsLoading(false)
       }
     }
 
-    incrementVisitorCount()
-  }, [])
+    loadVisitorCount()
+  }, [pathname])
 
   // Mobile version - single line
   if (mobile) {

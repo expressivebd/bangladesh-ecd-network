@@ -1,72 +1,39 @@
-import { NextRequest, NextResponse } from "next/server"
+import { NextResponse } from "next/server"
+import mongoose from "mongoose"
+import dbConnect from "@/lib/db"
 
-// CounterAPI configuration
-// Using CounterAPI's simple REST API - no authentication needed
-const COUNTER_NAMESPACE = "bangladeshecd"
-const COUNTER_KEY = "visitors"
-const COUNTER_API_URL = `https://api.counterapi.dev/v1/${COUNTER_NAMESPACE}/${COUNTER_KEY}`
+// Visitor count is stored in MongoDB (collection "counters", _id "visitors").
+// CounterAPI v1, used previously, was shut down and now answers 410 Gone.
+const COUNTER_ID = "visitors"
+// Starting value when the counter document does not exist yet.
+const INITIAL_COUNT = 257
 
-interface VisitorData {
-  count: number
-  lastUpdated?: string
-}
+export const dynamic = "force-dynamic"
 
-async function getVisitorCount(): Promise<VisitorData> {
-  try {
-    const response = await fetch(COUNTER_API_URL, {
-      method: "GET",
-      cache: "no-store",
-    })
-
-    if (!response.ok) {
-      return { count: 0 }
-    }
-
-    const data = await response.json()
-    return { count: data.count || 0 }
-  } catch (error) {
-    console.error("Error getting visitor count:", error)
-    return { count: 0 }
-  }
-}
-
-async function incrementVisitorCount(): Promise<VisitorData> {
-  try {
-    // CounterAPI.dev uses /up or /hit endpoint to increment
-    const response = await fetch(`${COUNTER_API_URL}/up`, {
-      method: "GET",
-      cache: "no-store",
-    })
-
-    if (!response.ok) {
-      console.error(`CounterAPI error: ${response.status}`)
-      throw new Error(`CounterAPI error: ${response.status}`)
-    }
-
-    const data = await response.json()
-    return { 
-      count: data.count || 0,
-      lastUpdated: new Date().toISOString()
-    }
-  } catch (error) {
-    console.error("Error incrementing visitor count:", error)
-    throw error
-  }
+async function counters() {
+  await dbConnect()
+  return mongoose.connection.collection<{ _id: string; count: number; lastUpdated?: Date }>("counters")
 }
 
 export async function GET() {
   try {
-    const data = await getVisitorCount()
-    return NextResponse.json(data)
+    const doc = await (await counters()).findOne({ _id: COUNTER_ID })
+    return NextResponse.json({ count: doc?.count ?? INITIAL_COUNT })
   } catch (error) {
+    console.error("Error getting visitor count:", error)
     return NextResponse.json({ count: 0 }, { status: 500 })
   }
 }
 
-export async function POST(request: NextRequest) {
+export async function POST() {
   try {
-    const data = await incrementVisitorCount()
-    return NextResponse.json(data)
+    const doc = await (await counters()).findOneAndUpdate(
+      { _id: COUNTER_ID },
+      // Pipeline update: atomic, and seeds the count at INITIAL_COUNT on first visit.
+      [{ $set: { count: { $add: [{ $ifNull: ["$count", INITIAL_COUNT] }, 1] }, lastUpdated: "$$NOW" } }],
+      { upsert: true, returnDocument: "after" },
+    )
+    return NextResponse.json({ count: doc?.count ?? 0, lastUpdated: doc?.lastUpdated })
   } catch (error) {
     console.error("Error incrementing visitor count:", error)
     return NextResponse.json({ count: 0 }, { status: 500 })

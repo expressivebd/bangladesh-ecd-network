@@ -205,13 +205,13 @@ export function Header() {
               )}
             </div>
 
-            {/* Learning Link */}
-            {/* <Link
-              href="https://lms-edu-three.vercel.app/"
+            {/* Learn Link */}
+            <a
+              href="https://learn.ben-ecd.net"
               className="flex items-center px-4 py-2 text-sm font-medium text-foreground hover:bg-accent hover:text-accent-foreground rounded-md transition-colors"
             >
-              Learning
-            </Link> */}
+              Learn
+            </a>
           </nav>
 
           {/* CTA Button */}
@@ -362,14 +362,14 @@ export function Header() {
                   </CollapsibleContent>
                 </Collapsible>
 
-                {/* Learning Link */}
-                {/* <Link
-                  href="https://lms-edu-three.vercel.app/"
+                {/* Learn Link */}
+                <a
+                  href="https://learn.ben-ecd.net"
                   className="block p-3 text-left font-medium text-foreground hover:bg-accent hover:text-accent-foreground rounded-lg transition-colors"
                   onClick={() => setIsOpen(false)}
                 >
-                  Learning
-                </Link> */}
+                  Learn
+                </a>
 
                 {/* Direct Navigation Links */}
                 <div className="pt-4 border-t space-y-2">
